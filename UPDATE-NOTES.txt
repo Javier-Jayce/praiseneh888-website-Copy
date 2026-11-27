@@ -1,0 +1,5 @@
+PRAISENEH888 WEBSITE UPDATE
+Replace admin.js, admin.html, admin-fixes.css, app.js and index.html in your existing GitHub repository. Commit to the branch Vercel deploys. No database migration required. Do not replace or reset your Supabase database.
+Photo controls: remove, move earlier/later, set cover. Save piece commits changes; Clear discards unsaved edits. New images compressed to JPEG quality 82%, max 1600px. Existing images are not recompressed. Removed photos are cleaned from the same Supabase bucket after saving when no current listing references their storage path. Storage cleanup requires existing permissions. Use one admin editing session at a time.
+Past Collection: choose Past collection in admin Availability. Sold items appear under Past Collection tab, not default Current Collection. Existing direct links remain valid.
+Test on a nonessential listing first. JavaScript syntax checked; live Supabase and browser tests not performed.

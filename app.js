@@ -29,6 +29,9 @@ let currentPage = 1;
 // Public catalogue controls and compact mobile cards.
 const catalogueStyles = document.createElement("style");
 catalogueStyles.textContent = `
+  .collection-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+  .collection-tabs button{padding:12px 16px;border:1px solid #c7a96b;background:#fcfaf4;color:#164737;cursor:pointer;font:inherit}
+  .collection-tabs button[aria-pressed="true"]{background:#164737;color:white}
   .catalogue-pagination{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:9px;margin:32px 0 0}
   .catalogue-pagination button{border:1px solid #c7a96b;background:#fcfaf4;color:#164737;padding:10px 13px;min-height:42px;font:600 12px "DM Sans",sans-serif;cursor:pointer}
   .catalogue-pagination button[aria-current="page"]{background:#164737;color:#fff}
@@ -238,7 +241,21 @@ reset.addEventListener("click", () => {
   render();
 });
 
+const collectionTabs = document.createElement("div");
+collectionTabs.className = "collection-tabs";
+collectionTabs.innerHTML = '<button type="button" data-collection="">Current Collection</button><button type="button" data-collection="sold">Past Collection</button>';
+status.parentElement.insertAdjacentElement("afterend", collectionTabs);
+collectionTabs.addEventListener("click", event => {
+  const button = event.target.closest("button[data-collection]");
+  if (!button) return;
+  status.value = button.dataset.collection;
+  currentPage = 1;
+  render();
+});
 function render() {
+  collectionTabs.querySelectorAll("button").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.collection === (status.value === "sold" ? "sold" : "")));
+  });
   const query = normalize(search.value);
 
   const list = items.filter(item => {
@@ -252,7 +269,7 @@ function render() {
     return (!query || text.includes(query)) &&
       (!masterFilter.value || normalize(masterName(item)) === masterFilter.value) &&
       (!cat.value || item.category === cat.value) &&
-      (!status.value || item.status === status.value) &&
+      (status.value ? item.status === status.value : item.status !== "sold") &&
       matchesSpeciality(item);
   });
 

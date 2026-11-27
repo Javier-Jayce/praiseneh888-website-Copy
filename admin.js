@@ -10,6 +10,7 @@ let page = 1;
 let currentUserId = null;
 let previewObjectUrls = [];
 let busy = false;
+let photoDraft = [];
 
 function message(id, value) { $(id).textContent = value; }
 function escapeHtml(value = "") {
@@ -29,6 +30,10 @@ function priceText(item) {
 function setBusy(value) {
   busy = value;
   $("saveButton").disabled = value;
+  $("photos").disabled = value;
+  $("clearForm").disabled = value;
+  $("signOut").disabled = value;
+  $("photoPreview").querySelectorAll("button").forEach(b => b.disabled = value || b.dataset.edge === "true");
   $("saveButton").textContent = value ? "Saving..." : "Save piece";
 }
 function clearPreview() {
@@ -36,26 +41,84 @@ function clearPreview() {
   previewObjectUrls = [];
   $("photoPreview").replaceChildren();
 }
-function previewPhotos(existing = []) {
+function previewPhotos() {
   clearPreview();
-  for (const url of existing) {
+  photoDraft.forEach((entry, i) => {
+    const tile = document.createElement("div");
+    tile.className = "photo-tile";
     const img = document.createElement("img");
+    img.src = typeof entry === "string" ? entry : URL.createObjectURL(entry);
+    if (typeof entry !== "string") previewObjectUrls.push(img.src);
+    img.alt = `Photo ${i + 1}`;
+    tile.append(img);
+    const label = document.createElement("small");
+    label.textContent = i === 0 ? "Cover photo" : `Photo ${i + 1}`;
+    tile.append(label);
+    const controls = document.createElement("div");
+    controls.className = "photo-controls";
+    function button(text, title, action, edge = false) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = text; b.title = title;
+      b.setAttribute("aria-label", `${title} photo ${i + 1}`);
+      b.dataset.edge = String(edge); b.disabled = busy || edge;
+      b.addEventListener("click", () => { if (!busy) { action(); previewPhotos(); } });
+      controls.append(b); return b;
+    }
+    button("←", "Move earlier", () => { [photoDraft[i-1], photoDraft[i]] = [photoDraft[i], photoDraft[i-1]]; }, i === 0);
+    button("→", "Move later", () => { [photoDraft[i+1], photoDraft[i]] = [photoDraft[i], photoDraft[i+1]]; }, i === photoDraft.length-1);
+    button("★", "Set cover", () => photoDraft.unshift(photoDraft.splice(i,1)[0]), i === 0);
+    button("×", "Remove", () => photoDraft.splice(i,1)).className = "photo-remove";
+    tile.append(controls); $("photoPreview").append(tile);
+  });
+}
+async function compressPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
     img.src = url;
-    img.alt = "Existing amulet photo";
-    $("photoPreview").append(img);
-  }
-  for (const file of $("photos").files) {
-    if (!file.type.startsWith("image/")) continue;
-    const url = URL.createObjectURL(file);
-    previewObjectUrls.push(url);
-    const img = document.createElement("img");
-    img.src = url;
-    img.alt = "New photo to upload";
-    img.style.borderColor = "#b99755";
-    $("photoPreview").append(img);
+    await img.decode();
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve,"image/jpeg",0.82));
+    if (!blob) throw new Error("Image compression failed.");
+    return blob;
+  } catch (error) {
+    throw new Error(`Cannot process ${file.name}. Please use a JPG, PNG or WebP photo.`);
+  } finally { URL.revokeObjectURL(url); }
+}
+function storagePath(value) {
+  try {
+    const url = new URL(value), base = new URL(SUPABASE_URL);
+    const prefix = `/storage/v1/object/public/${BUCKET}/`;
+    if (url.origin !== base.origin || !url.pathname.startsWith(prefix)) return null;
+    return decodeURIComponent(url.pathname.slice(prefix.length)) || null;
+  } catch { return null; }
+}
+async function cleanRemovedPhotos(removed) {
+  const paths = [...new Set(removed.map(storagePath).filter(Boolean))];
+  for (const path of paths) {
+    // Check canonical storage paths across all current listings before deleting.
+    let offset = 0, referenced = false;
+    while (true) {
+      const {data,error} = await db.from("amulets").select("images").order("id").range(offset,offset+499);
+      if (error) throw error;
+      if ((data || []).some(row => imagesOf(row).some(url => storagePath(url) === path))) { referenced = true; break; }
+      if (!data || data.length < 500) break;
+      offset += 500;
+    }
+    if (!referenced) {
+      const {error} = await db.storage.from(BUCKET).remove([path]);
+      if (error) throw error;
+    }
   }
 }
 function clearForm() {
+  photoDraft = [];
   $("amuletForm").reset();
   $("itemId").value = "";
   $("description").value = ""; // Always start with truly empty textarea.
@@ -163,8 +226,10 @@ $("nextPage").addEventListener("click", () => {
 });
 $("clearForm").addEventListener("click", clearForm);
 $("photos").addEventListener("change", () => {
-  const current = items.find(x => String(x.id) === $("itemId").value);
-  previewPhotos(imagesOf(current));
+  if (busy) return;
+  photoDraft.push(...Array.from($("photos").files).filter(file => file.type.startsWith("image/")));
+  $("photos").value = "";
+  previewPhotos();
 });
 
 $("adminItems").addEventListener("click", async event => {
@@ -186,7 +251,8 @@ $("adminItems").addEventListener("click", async event => {
     $("status").value = item.status || "available";
     $("photos").value = "";
     $("formHeading").textContent = "Edit a piece";
-    previewPhotos(imagesOf(item));
+    photoDraft = imagesOf(item);
+    previewPhotos();
     message("editorMessage", `Editing: ${item.name}`);
     $("itemName").focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -213,7 +279,9 @@ $("amuletForm").addEventListener("submit", async event => {
   if (!db || busy) return;
   const id = $("itemId").value;
   const existing = items.find(item => String(item.id) === id);
-  const files = Array.from($("photos").files);
+  const draft = [...photoDraft];
+  const files = draft.filter(entry => typeof entry !== "string");
+  const removed = imagesOf(existing).filter(url => !draft.includes(url));
   const uploadedPaths = [];
   let saved = false;
   setBusy(true);
@@ -226,18 +294,18 @@ $("amuletForm").addEventListener("submit", async event => {
     if (price !== null && (!Number.isFinite(price) || price < 0)) {
       throw new Error("Please enter a valid price.");
     }
-    const urls = [...imagesOf(existing)];
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      if (!file.type.startsWith("image/")) throw new Error(`${file.name} is not an image.`);
-      message("editorMessage", `Uploading photo ${i + 1} of ${files.length}...`);
-      const ext = (file.name.split(".").pop() || "jpg").replace(/[^a-zA-Z0-9]/g, "").toLowerCase() || "jpg";
-      const path = `${crypto.randomUUID()}.${ext}`;
-      const { error } = await db.storage.from(BUCKET).upload(path, file, {
-        upsert: false, contentType: file.type
+    const urls = [];
+    let uploaded = 0;
+    for (const entry of draft) {
+      if (typeof entry === "string") { urls.push(entry); continue; }
+      message("editorMessage", `Compressing and uploading photo ${++uploaded} of ${files.length}...`);
+      const blob = await compressPhoto(entry);
+      const path = `${crypto.randomUUID()}.jpg`;
+      const { error } = await db.storage.from(BUCKET).upload(path, blob, {
+        upsert: false, contentType: "image/jpeg"
       });
       if (error) throw error;
-      uploadedPaths.push(path); // Record immediately so partial uploads can be cleaned up.
+      uploadedPaths.push(path);
       const { data } = db.storage.from(BUCKET).getPublicUrl(path);
       if (!data?.publicUrl) throw new Error("Unable to obtain image URL.");
       urls.push(data.publicUrl);
@@ -259,11 +327,14 @@ $("amuletForm").addEventListener("submit", async event => {
     if (result.error) throw result.error;
     if (!result.data?.length) throw new Error("No listing was saved. Check the Supabase permissions.");
     saved = true;
+    let cleanupWarning = "";
+    try { await cleanRemovedPhotos(removed); }
+    catch (error) { cleanupWarning = " Photos removed from listing, but storage cleanup failed: " + error.message; }
     clearForm();
     page = 1;
     try {
       await loadItems();
-      message("editorMessage", "Piece saved successfully.");
+      message("editorMessage", "Piece saved successfully." + cleanupWarning);
     } catch (refreshError) {
       message("editorMessage", `Piece saved, but refresh failed: ${refreshError.message}`);
     }

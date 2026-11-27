@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css?v=emerald4">
-  <link rel="stylesheet" href="/admin-fixes.css?v=admin5">
+  <link rel="stylesheet" href="/admin-fixes.css?v=admin6">
 </head>
 <body class="admin-page">
   <header class="site-header">
@@ -53,7 +53,7 @@
           </div>
           <label for="status">Availability<select id="status"><option value="available">Available</option><option value="reserved">Reserved</option><option value="sold">Past collection</option></select></label>
           <label for="photos">Photos<input id="photos" type="file" accept="image/*" multiple></label>
-          <p class="muted tiny">Select multiple photos. New photos will be added to existing photos when editing.</p>
+          <p class="muted tiny">Add photos in batches. Use × to remove, arrows to reorder, or ★ to set the cover. Changes apply only after Save piece. New photos are compressed automatically.</p>
           <div id="photoPreview" aria-label="Photo previews"></div>
           <div class="form-row">
             <button class="gold-button" id="saveButton" type="submit">Save piece</button>
@@ -82,6 +82,6 @@
       </div>
     </section>
   </main>
-  <script type="module" src="/admin.js?v=admin5"></script>
+  <script type="module" src="/admin.js?v=admin6"></script>
 </body>
 </html>
